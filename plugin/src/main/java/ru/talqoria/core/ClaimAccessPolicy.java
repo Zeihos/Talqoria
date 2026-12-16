@@ -18,6 +18,16 @@ public final class ClaimAccessPolicy {
         return databaseLocked || inSpawn || inClaim;
     }
 
+    /**
+     * No direct PvP is allowed into spawn, from spawn, or via a projectile that
+     * originated inside spawn. A launch marker is stronger than using the
+     * projectile's current impact location.
+     */
+    public static boolean denySpawnPvP(boolean victimInSpawn, boolean attackerInSpawn,
+                                       boolean projectileLaunchedInSpawn) {
+        return victimInSpawn || attackerInSpawn || projectileLaunchedInSpawn;
+    }
+
     public static boolean denyEdit(boolean databaseLocked, boolean staffBypass,
                                    boolean inSpawn, boolean membershipAllowsBuild) {
         if (databaseLocked) return true;
