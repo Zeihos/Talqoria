@@ -1,6 +1,8 @@
 package ru.talqoria.core;
 
 import org.bukkit.Location;
+import org.bukkit.NamespacedKey;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.block.Block;
 import org.bukkit.block.data.Directional;
 import org.bukkit.entity.Projectile;
@@ -22,6 +24,7 @@ import org.bukkit.event.block.BlockSpreadEvent;
 import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityBreakDoorEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.ProjectileLaunchEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.hanging.HangingBreakByEntityEvent;
 import org.bukkit.event.player.PlayerArmorStandManipulateEvent;
@@ -37,7 +40,12 @@ import org.bukkit.event.vehicle.VehicleDestroyEvent;
 public final class TerritoryProtection implements Listener {
     private final TerritoryStore db;
     private final TalqoriaCorePlugin plugin;
-    TerritoryProtection(TerritoryStore db, TalqoriaCorePlugin plugin) { this.db = db; this.plugin = plugin; }
+    private final NamespacedKey spawnShot;
+    TerritoryProtection(TerritoryStore db, TalqoriaCorePlugin plugin) {
+        this.db = db;
+        this.plugin = plugin;
+        this.spawnShot = new NamespacedKey(plugin, "spawn_shot");
+    }
     private boolean lockdown() { return plugin.territoryLocked() || db == null; }
 
     public static TerritoryStore.ChunkKey chunk(Location location) {
@@ -125,16 +133,36 @@ public final class TerritoryProtection implements Listener {
         if (protectedFrom(e.getPlayer(), e.getBlock()) || protectedFrom(e.getPlayer(), e.getBlockClicked()) ||
                 protectedFrom(e.getPlayer(), e.getBlockClicked().getRelative(e.getBlockFace()))) e.setCancelled(true);
     }
+    /**
+     * Mark projectiles at the moment they are launched. Checking only the
+     * projectile's position at impact would let an attacker shoot out of spawn,
+     * and checking the shooter's current position loses the actual launch point.
+     * This small PDC marker survives entity/chunk serialization as well.
+     */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void projectileLaunch(ProjectileLaunchEvent e) {
+        Projectile projectile = e.getEntity();
+        if (spawnProtected(projectile.getLocation()))
+            projectile.getPersistentDataContainer().set(spawnShot, PersistentDataType.BYTE, (byte) 1);
+    }
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void entityDamage(EntityDamageByEntityEvent e) {
         // PvP policy remains separate; protect non-player entities from outside players.
         if (e.getEntity() instanceof Player victim) {
             Entity attackerEntity = e.getDamager();
-            if (attackerEntity instanceof org.bukkit.entity.Projectile projectile &&
-                    projectile.getShooter() instanceof Player shooter) attackerEntity = shooter;
-            // Spawn is a safe zone for everyone, including staff; bypass applies only to building.
-            if (spawnProtected(victim.getLocation()) || spawnProtected(attackerEntity.getLocation()))
-                e.setCancelled(true);
+            boolean launchedInsideSpawn = false;
+            if (attackerEntity instanceof Projectile projectile) {
+                launchedInsideSpawn = projectile.getPersistentDataContainer()
+                        .has(spawnShot, PersistentDataType.BYTE);
+                // The shooter may still be in spawn even for older/untagged arrows.
+                if (projectile.getShooter() instanceof Player shooter) attackerEntity = shooter;
+            }
+            // Spawn is a safe zone for everyone, including staff. Both the
+            // launch point and current shooter's position are checked.
+            if (ClaimAccessPolicy.denySpawnPvP(
+                    spawnProtected(victim.getLocation()),
+                    spawnProtected(attackerEntity.getLocation()),
+                    launchedInsideSpawn)) e.setCancelled(true);
             return;
         }
         Entity attacker = e.getDamager();

@@ -92,4 +92,28 @@ public final class ClaimAccessPolicyTest {
         assertTrue(ClaimAccessPolicy.denyBoundaryTransfer(true, false, false, A, A));
     }
 
+    @Test
+    void allSpawnPvPCombinationsEnforceTheSafeZone() {
+        for (boolean victimInSpawn : new boolean[]{false, true})
+            for (boolean attackerInSpawn : new boolean[]{false, true})
+                for (boolean launchedInSpawn : new boolean[]{false, true})
+                    assertEquals(victimInSpawn || attackerInSpawn || launchedInSpawn,
+                        ClaimAccessPolicy.denySpawnPvP(victimInSpawn, attackerInSpawn, launchedInSpawn),
+                        "victim=" + victimInSpawn + " attacker=" + attackerInSpawn
+                        + " launch=" + launchedInSpawn);
+    }
+
+    @Test
+    void leavingSpawnAfterFiringNeverMakesAnArrowSafeToHitOthers() {
+        assertTrue(ClaimAccessPolicy.denySpawnPvP(false, false, true));
+        assertTrue(ClaimAccessPolicy.denySpawnPvP(false, true, true));
+    }
+
+    @Test
+    void incomingArrowsAndMeleeCannotHurtPlayersInSpawn() {
+        assertTrue(ClaimAccessPolicy.denySpawnPvP(true, false, false));
+        assertTrue(ClaimAccessPolicy.denySpawnPvP(false, true, false));
+        assertFalse(ClaimAccessPolicy.denySpawnPvP(false, false, false));
+    }
+
 }
